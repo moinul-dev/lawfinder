@@ -7,7 +7,7 @@ LawFinder gets there from 8 rows of data in under a second.
 
 ![LawFinder finding Kepler's third law](docs/demo.gif)
 
-**[▶ Try it in your browser](https://YOUR_USERNAME.github.io/lawfinder/)** (no install)
+**[▶ Try it in your browser](https://moinul-dev.github.io/lawfinder/)** (no install)
 
 ```text
 Kepler's 3rd law (real data)  0.999458 * (a * sqrt(a))
