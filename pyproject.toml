@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lawfinder"
+version = "0.1.0"
+description = "Rediscover physics laws from raw numbers"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[project.scripts]
+lawfinder = "lawfinder.__main__:main"
+
+[tool.setuptools]
+packages = ["lawfinder"]

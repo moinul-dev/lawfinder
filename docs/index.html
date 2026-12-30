@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LawFinder: discover physics laws from data</title>
+<style>
+body{margin:0;background:#0b1020;color:#e6e9f5;font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:24px}
+h1{margin:0}
+textarea{width:100%;box-sizing:border-box;height:210px;background:#141b33;color:inherit;border:1px solid #2c3760;border-radius:8px;padding:10px;font:14px monospace}
+button{background:#1b2444;color:inherit;border:1px solid #3a4880;border-radius:8px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer}
+#go{background:#4f6ef7;border:0;font-weight:600}
+#out div{background:#141b33;border-radius:8px;padding:10px;margin-top:8px;font-family:monospace;overflow-x:auto}
+#out div:last-child{border:2px solid #43d39e}
+small{color:#9aa3c7}
+</style>
+</head>
+<body>
+<main>
+<h1>🔭 LawFinder</h1>
+<p>Paste numbers. Get the formula. Everything runs in your browser, so your data stays with you.</p>
+<p id="examples"></p>
+<textarea id="data" aria-label="CSV data"></textarea>
+<p><small>First row: column names. Last column: the value to explain. Separate with commas.</small></p>
+<label>Tolerance <input id="tol" value="0.000001" size="9"></label>
+<button id="go">Find the law</button>
+<div id="out" aria-live="polite"></div>
+</main>
+<script id="core">
+const UNARY=[[Math.sqrt,a=>`sqrt(${a})`],[x=>x*x,a=>`(${a})^2`],[x=>1/x,a=>`1/(${a})`],
+ [Math.log,a=>`log(${a})`],[Math.exp,a=>`exp(${a})`],[Math.sin,a=>`sin(${a})`]];
+const BINARY=[[(a,b)=>a+b,"+",true],[(a,b)=>a-b,"-",false],[(a,b)=>a*b,"*",true],[(a,b)=>a/b,"/",false]];
+function fit(f,y){
+  const n=y.length,mean=v=>v.reduce((s,x)=>s+x,0)/n,my=mean(y),mf=mean(f);
+  const sd=Math.sqrt(y.reduce((s,v)=>s+(v-my)**2,0)/n);
+  const err=(a,b)=>Math.sqrt(f.reduce((s,v,i)=>s+(a*v+b-y[i])**2,0)/n)/sd;
+  let fy=0,ff=0,cov=0,vr=0;
+  for(let i=0;i<n;i++){fy+=f[i]*y[i];ff+=f[i]*f[i];cov+=(f[i]-mf)*(y[i]-my);vr+=(f[i]-mf)**2}
+  const a=ff>0?fy/ff:0,e=ff>0?err(a,0):Infinity;
+  if(vr>0){const a2=cov/vr,b2=my-a2*mf,e2=err(a2,b2);if(e2<e*0.5)return [a2,b2,e2]}
+  return [a,0,e];
+}
+function findLaws(cols,y,names,maxSize=6,tol=1e-6,limit=600000){
+  const levels=[],seen=new Set(),front=[];let best=Infinity;
+  function consider(v,make,size){
+    for(const x of v) if(!Number.isFinite(x)||Math.abs(x)>1e12) return;
+    const key=v.slice(0,8).map(x=>x.toPrecision(10)).join();
+    if(seen.has(key))return;seen.add(key);
+    const formula=make();levels[size].push([formula,v]);
+    const [a,b,error]=fit(v,y);
+    if(error<best*0.99){best=error;const law={formula,a,b,error,size};
+      if(front.length&&front[front.length-1].size===size)front[front.length-1]=law;else front.push(law)}
+  }
+  for(let size=1;size<=maxSize;size++){
+    levels[size]=[];
+    if(size===1)names.forEach((nm,i)=>consider(cols[i],()=>nm,size));
+    else{
+      for(const [fn,t] of UNARY)for(const [s,v] of levels[size-1])consider(v.map(x=>fn(x)),()=>t(s),size);
+      for(let l=1;l<size-1;l++){const r=size-1-l;
+        for(const [fn,op,com] of BINARY){if(com&&l>r)continue;
+          for(const [ls,lv] of levels[l])for(const [rs,rv] of levels[r]){
+            consider(lv.map((x,i)=>fn(x,rv[i])),()=>`(${ls} ${op} ${rs})`,size);
+            if(seen.size>limit)return front}}}
+    }
+    if(best<=tol)break;
+  }
+  return front;
+}
+function parseCSV(text){
+  const rows=text.trim().split(/\r?\n/).map(r=>r.split(",").map(c=>c.trim()));
+  const names=rows.shift();
+  if(names.length<2||rows.length<4)throw Error("Need at least 2 columns and 4 data rows.");
+  const data=rows.map(r=>{if(r.length!==names.length||r.some(c=>c===""||isNaN(+c)))throw Error("Every row needs one number per column.");return r.map(Number)});
+  const col=j=>data.map(r=>r[j]);
+  const y=col(names.length-1);
+  if(y.every(v=>v===y[0]))throw Error("The last column must not be constant.");
+  return {cols:names.slice(0,-1).map((_,j)=>col(j)),y,names:names.slice(0,-1),target:names[names.length-1]};
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const csv=(h,rows)=>h+"\n"+rows.map(r=>r.map(v=>+v.toPrecision(10)).join(",")).join("\n");
+const seq=[1,2,3,4,5,6,7,8];
+const EXAMPLES={
+ "Kepler (real planets)":["0.002",csv("distance,period",[[.387,.241],[.723,.615],[1,1],[1.524,1.881],[5.203,11.86],[9.537,29.45],[19.19,84.02],[30.07,164.8]])],
+ "Pendulum":["0.000001",csv("length,period",seq.map(i=>[i/2,2*Math.PI*Math.sqrt(i/2/9.81)]))],
+ "Kinetic energy":["0.000001",csv("mass,speed,energy",seq.map(i=>[i,(i*3)%7+1,.5*i*((i*3)%7+1)**2]))],
+ "Gravity":["0.000001",csv("m1,m2,r,force",seq.map(i=>{const a=i,b=(i*5)%9+1,r=(i*3)%5+1;return [a,b,r,6.674e-11*a*b/r**2]}))]};
+for(const [name,[tol,text]] of Object.entries(EXAMPLES)){
+  const b=document.createElement("button");b.textContent=name;
+  b.onclick=()=>{$("data").value=text;$("tol").value=tol;$("out").textContent=""};
+  $("examples").append(b);
+}
+$("examples").firstChild.click();
+function line(t){const d=document.createElement("div");d.textContent=t;$("out").append(d)}
+$("go").onclick=()=>{
+  $("out").textContent="";$("go").disabled=true;line("Searching...");
+  setTimeout(()=>{
+    try{
+      const d=parseCSV($("data").value),laws=findLaws(d.cols,d.y,d.names,6,+$("tol").value||1e-6);
+      $("out").textContent="";
+      for(const l of laws)line(`${d.target} = ${+l.a.toPrecision(6)} * ${l.formula}${l.b?` + (${+l.b.toPrecision(6)})`:""}   [error ${l.error.toExponential(1)}]`);
+    }catch(e){$("out").textContent="";line(e.message)}
+    $("go").disabled=false;
+  },30);
+};
+</script>
+</body>
+</html>
